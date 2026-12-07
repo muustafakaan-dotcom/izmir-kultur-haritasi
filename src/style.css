@@ -212,3 +212,7 @@ body[data-tab="takvim"] .updated { display: none; }
   .sheet__box { width: 100vw; border-radius: 22px 22px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateY(40px); }
   .toast { bottom: 210px; }
 }
+
+/* ── yeni sürüm uyarısı ── */
+.surum { position: fixed; z-index: 14; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; }
+.surum button { height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font-weight: 600; background: rgba(255, 255, 255, 0.16); }

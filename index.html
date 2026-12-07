@@ -4,12 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/ikon-180.png" />
+    <meta name="apple-mobile-web-app-title" content="İzmir Kültür" />
     <meta name="theme-color" content="#efeae2" />
     <title>İzmir · Kültür Haritası</title>
     <meta name="description" content="İzmir’de tiyatro, konser, stand-up, sergi; müzeler ve ören yerleri tek haritada. Geri sayım ve hatırlatma." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body data-tab="kesfet">
     <div id="map"></div>
@@ -25,6 +28,7 @@
       <nav class="tabs" id="tabs">
         <button class="tab is-on" data-tab="kesfet">Keşfet</button>
         <button class="tab" data-tab="takvim">Takvimim <b class="tab__n" id="takvimCount" hidden></b></button>
+        <button class="tab" data-defter>Anı Defteri</button>
       </nav>
 
       <section class="view" id="listView">
@@ -45,6 +49,9 @@
     </aside>
 
     <div class="tools">
+      <button class="tool" id="ani" title="Anı haritası" aria-label="Anı haritası">
+        <svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0112 7.4 4.2 4.2 0 0119.500 10c0 5.400-7.500 10-7.500 10z"/></svg>
+      </button>
       <button class="tool" id="tilt" title="2B / 3B">3B</button>
       <button class="tool" id="home" title="Merkeze dön">
         <svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>

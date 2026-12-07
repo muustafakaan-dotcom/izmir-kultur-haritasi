@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './style.css'
 import { PLACES, placeById } from './data/places.js'
 import * as R from './reminders.js'
+import * as Defter from './defter/defter.js'
 
 maplibregl.setWorkerUrl(workerUrl)
 
@@ -251,6 +252,7 @@ let qTimer
 $('q').addEventListener('input', ev => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = ev.target.value.trim(); refresh() }, 120) })
 
 $('tabs').addEventListener('click', ev => {
+  if (ev.target.closest('[data-defter]')) return Defter.ac()
   const t = ev.target.closest('[data-tab]'); if (!t) return
   state.tab = t.dataset.tab
   $('tabs').querySelectorAll('.tab').forEach(x => x.classList.toggle('is-on', x === t))
@@ -410,6 +412,7 @@ function openEvent(id) {
       <div class="actions">
         <a class="btn btn--main" href="${esc(e.url)}" target="_blank" rel="noopener">Bilet / detay</a>
         ${next?.v ? `<a class="btn" href="${dirUrl(next.v.approx ? null : next.v.lat, next.v.lng, `${next.v.name} ${next.v.address || ''}`)}" target="_blank" rel="noopener">Yol tarifi</a>` : ''}
+        ${ongoing && next.v && !next.v.approx ? '<button class="btn" data-deftere="ev">Deftere ekle</button>' : ''}
       </div>
       <p class="source">${e.priceFrom ? `${e.priceFrom} ₺’den başlayan fiyatlarla · ` : ''}Kaynak: ${e.source === 'izbb' ? 'İzBB Kültürsanat' : 'Biletinial'}</p>
     </div>`)
@@ -452,7 +455,8 @@ function openLoc(locId) {
       ${p?.desc ? `<p class="desc">${esc(p.desc)}</p>` : ''}
       ${!p && v?.address ? `<p class="muted">${esc(v.address)}</p>` : ''}
       ${evs.length ? `<h3>Burada yakında (${evs.length})</h3><ul class="list list--inner">${evs.map(x => eventRow(x.e, x.s)).join('')}</ul>` : (p ? '' : '<p class="muted">Yaklaşan etkinlik yok.</p>')}
-      <div class="actions"><a class="btn btn--main" href="${dirUrl(loc.lat, loc.lng)}" target="_blank" rel="noopener">Yol tarifi</a></div>
+      <div class="actions"><a class="btn btn--main" href="${dirUrl(loc.lat, loc.lng)}" target="_blank" rel="noopener">Yol tarifi</a>
+        <button class="btn" data-deftere="loc">Deftere ekle</button>${p ? `<button class="btn" data-damga="${p.id}">Damga bas</button>` : ''}</div>
     </div>`)
   syncMarkers()
   fly(loc)
@@ -460,11 +464,20 @@ function openLoc(locId) {
 
 cardEl.addEventListener('click', ev => {
   if (ev.target.closest('[data-back]')) return closeCard()
+  const dm = ev.target.closest('[data-damga]'); if (dm) return Defter.karttanDamga(dm.dataset.damga)
+  const df = ev.target.closest('[data-deftere]'); if (df) return deftereEkle(df.dataset.deftere)
   const bell = ev.target.closest('[data-remind]')
   if (bell) return openReminder(bell.dataset.remind, bell.dataset.start)
   const r = ev.target.closest('[data-ev]'); if (r) return openEvent(r.dataset.ev)
   const l = ev.target.closest('[data-loc]'); if (l) return openLoc(l.dataset.loc)
 })
+
+function deftereEkle(tur) {
+  const loc = LOCS.find(l => l.id === state.sel?.loc)
+  if (tur === 'loc') return loc && Defter.karttanEkle({ ad: loc.name, lat: loc.lat, lng: loc.lng, yer: loc.place?.id })
+  const e = EV[state.sel?.ev], s = e?.sessions.find(x => sEnd(x) > Date.now())
+  if (s?.v) Defter.karttanEkle({ lat: s.v.lat, lng: s.v.lng, bilet: { title: e.title, venue: s.v.name, tur: CAT[e.category], start: new Date().toISOString() } })
+}
 
 // ─────────────────────────── hatırlatma penceresi
 const sheet = $('sheet')
@@ -476,6 +489,8 @@ function openReminder(eventId, start, snapshot) {
   const entry = snapshot || existing || {
     key, eventId, title: e.title, start, end: s?.end || null,
     venue: s?.v?.name || '', address: s?.v?.address || '', url: s?.url || e.url, image: e.image, alerts: R.DEFAULT_ALERTS,
+    // anı defterindeki bilet için: etkinlik geçince veri dosyasından siliniyor
+    tur: CAT[e.category], ...(s?.v && !s.v.approx ? { lat: s.v.lat, lng: s.v.lng } : {}),
   }
   const untilMin = (new Date(start) - Date.now()) / 6e4
   let alerts = [...(existing?.alerts || entry.alerts || R.DEFAULT_ALERTS)]
@@ -589,6 +604,32 @@ $('home').addEventListener('click', () => {
 $('handle').addEventListener('click', () => panel.classList.toggle('is-open'))
 map.on('click', () => { if (isMobile()) panel.classList.remove('is-open') })
 addEventListener('keydown', ev => { if (ev.key === 'Escape') sheet.hidden ? closeCard() : closeSheet() })
+
+// ─────────────────────────── anı defteri
+Defter.kur({
+  map, maplibregl, esc, R, toast, isMobile, normTr, yerler: () => LOCS,
+  mekanBul: ad => Object.values(DATA.venues).find(v => v.name === ad && v.lat != null && !v.approx),
+})
+$('ani').addEventListener('click', () => Defter.aniHaritasi())
+
+// yeni sürüm yayınlandıysa haber ver (sekme/ana ekran uygulaması günlerce açık kalabiliyor)
+let surumSoruldu = false
+async function surumBak() {
+  if (__SURUM__ === 'yerel' || surumSoruldu || document.hidden) return
+  try {
+    const { surum } = await (await fetch(`${import.meta.env.BASE_URL}surum.json`, { cache: 'no-store' })).json()
+    if (surum === __SURUM__ || surumSoruldu) return
+    surumSoruldu = true
+    const b = document.createElement('div')
+    b.className = 'surum'
+    b.innerHTML = '<span>Yeni sürüm var</span><button>Yenile</button><button aria-label="Kapat">×</button>'
+    b.children[1].onclick = () => location.reload()
+    b.children[2].onclick = () => b.remove()
+    document.body.append(b)
+  } catch { /* çevrimdışı */ }
+}
+document.addEventListener('visibilitychange', surumBak)
+setInterval(surumBak, 30 * 6e4)
 
 // ─────────────────────────── başlat
 R.onChange(updateTabBadge)

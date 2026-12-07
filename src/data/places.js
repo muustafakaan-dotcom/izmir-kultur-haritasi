@@ -44,7 +44,7 @@ export const PLACES = [
     desc: 'UNESCO Dünya Mirası; Celsus Kütüphanesi ve Büyük Tiyatro.' },
   { id: 'artemis', type: 'oren', name: 'Artemis Tapınağı', district: 'Selçuk', lng: 27.3639, lat: 37.9497,
     desc: 'Antik dünyanın yedi harikasından biri; bugün tek sütunu ayakta.' },
-  { id: 'stjean', type: 'oren', name: 'Ayasuluk Tepesi ve St. Jean Bazilikası', district: 'Selçuk', lng: 27.3678, lat: 37.9532,
+  { id: 'stjean', type: 'oren', name: 'Ayasuluk Tepesi ve St. Jean Bazilikası', short: 'St. Jean Bazilikası', district: 'Selçuk', lng: 27.3678, lat: 37.9532,
     desc: 'Bizans bazilikası ve Selçuk’a hâkim kale.' },
   { id: 'bergamaakropol', type: 'oren', name: 'Bergama Akropolü', district: 'Bergama', lng: 27.1840, lat: 39.1320,
     desc: 'UNESCO Dünya Mirası; dünyanın en dik antik tiyatrosu.' },

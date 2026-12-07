@@ -37,3 +37,12 @@ Geri sayım ve hatırlatma (Takvimim).
 - Depo: https://github.com/muustafakaan-dotcom/izmir-kultur-haritasi (herkese açık — ücretsiz Pages için gerekli)
 - `.github/workflows/yayinla.yml`: main'e her push'ta ve 4 saatte bir → `npm run collect` + build + Pages. Elle: `gh workflow run yayinla.yml`.
 - Toplama çökerse depodaki son `public/data/events.json` ile yayınlanır (10'dan az etkinlik gelirse dosya yazılmaz).
+
+## Anı Defteri (06.12.2026, yayın 08.12.2026)
+- `src/defter/`: depo.js (IndexedDB + yedek dosyası), ciz.js (bütün sayfalar tuvale çizilir; ekran = paylaşım görseli), harita.js (eskitilmiş rota görüntüsü, anı haritası, günü oynat), defter.js (arayüz), ornek.js (örnek gün).
+- Her şey cihazda; sunucu yok. Yedek: `.anidefteri` (imza + JSON + dosyalar). Aynı gün çakışırsa son değiştirilen kalır.
+- Gün = 1 rota sayfası (s=0) + tek sayıda anı sayfası; böylece rota hep solda. Birim: sayfa 1000 × 1470.
+- Sayfa çevirme: `public/defter/page-flip.js` (Kayıp Kıta'daki yamalı StPageFlip). Sayfayı kopyaladığı için tuvaller `cloneNode` ile elle kopyalanıyor; kendi CSS'i tuvali absolute yapıyor. `flip` olayı yüklemeden SONRA bağlanmalı.
+- Damga alanı: müze 400 m, ören yeri 800 m, Efes 1500 m (koordinatlar yaklaşık olduğu için geniş).
+- Rota uzunluğu kuş uçuşu. Mikrofon ve konum yalnızca https ya da localhost'ta çalışır.
+- Yeni sürüm uyarısı: `surum.json` = commit kimliği; 4 saatlik veri yayınları uyarı çıkarmaz.

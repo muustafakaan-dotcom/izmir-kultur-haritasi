@@ -1,0 +1,30 @@
+MIT License
+
+Copyright (c) 2020 Nodlik
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Kayip Kita yamasi (15.11.2026): flipPrev() tek sayfa (portrait) modunda calismiyordu;
+x:10 yerine x:render.getRect().left+10 kullanildi (flipNext ile ayni hesap).
+
+Kayip Kita yamasi 2 (15.11.2026): render dongusu bostayken (durum "read", animasyon yok, hicbir sey degismediyse 10 kareden sonra) cizmeyi birakiyor; render.paused=true tamamen durdurur. Eskiden her karede tum sayfalarin stilini yeniden yaziyordu (kart buyutulunce kasma).
+Kayip Kita yamasi 3 (15.11.2026): tek sayfa (portrait) modunda surukleyip birakinca sayfa, sirt (ekranin sol kenari) yerine sayfanin ortasi gecilince donuyor (stopMove).
+Kayip Kita yamasi 4 (15.11.2026): surukleme baslarken yon, parmagin o anki yerine gore degil ilk degdigi noktaya gore secilir (userMove); yavas kaydirma ters yone ceviriyordu.
+Kayip Kita yamasi 5 (15.11.2026): surukleme hic baslamadiysa 700 ms ye kadar suren hareket de kaydirma sayilir (250-290 ms arasi olu bolge vardi).
