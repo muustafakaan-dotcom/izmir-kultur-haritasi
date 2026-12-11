@@ -13,7 +13,8 @@ const BI = 'https://biletinial.com/tr-tr'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const clean = s => (s ?? '').toString().replace(/\s+/g, ' ').trim()
 const stripHtml = s => clean((s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ').replace(/<[^>]+>/g, '')
-  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'"))
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, 16))))
 export const norm = s => clean(s).toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, ' ').trim()
 const slugIzbb = e => (e ?? '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -154,6 +155,18 @@ function ldEvents(html) {
   }
   return out
 }
+// Oyuncu / sanatçı adları: JSON-LD "performer", sayfadaki Kadro > Oyuncular bölümü, yoksa açıklamadaki "Oynayanlar: A, B" satırı
+function performersOf(ld, html = '') {
+  let names = [].concat(ld.performer || []).map(p => clean(typeof p === 'string' ? p : p?.name))
+  const grp = html.match(/data-cast-group="actor"([\s\S]*?)(?:data-cast-group=|<\/section>\s*<\/div>)/)?.[1] || ''
+  for (const m of grp.matchAll(/class="cast-v2__person"[^>]*title="([^"]+)"/g)) names.push(stripHtml(m[1]))
+  if (!names.length) {
+    const line = String(ld.description || '').match(/(?:Oynayanlar|Oyuncular|Oyuncu|Sanatçılar)\s*:\s*([^\r\n]+)/i)?.[1]
+    if (line) names = line.split(/,|\/| ve | - /).map(s => stripHtml(s))
+  }
+  const seen = new Set()
+  return names.filter(n => n.length > 2 && n.length < 40 && /\p{L}/u.test(n) && !seen.has(norm(n)) && seen.add(norm(n))).slice(0, 12)
+}
 const listUrls = html => [...new Set([...html.matchAll(/"@type":"ListItem","position":\d+,"url":"([^"]+)"/g)].map(m => m[1]))]
 
 async function collectBiletinial(fetchImpl, venues, log) {
@@ -181,17 +194,24 @@ async function collectBiletinial(fetchImpl, venues, log) {
       const slug = url.split('/').pop()
       const first = all[0]
       const isDT = /-dt$/.test(slug) || all.some(x => /devlet tiyatro/.test(norm(x.location?.name)))
+      const company = clean(first.organizer?.name)
       const ev = {
         id: 'bi-' + slug,
         title: titleFix(first.name),
         category: guessCategory(cat, first.name, slug),
-        organizer: isDT ? 'Devlet Tiyatroları' : null,
+        organizer: isDT ? 'Devlet Tiyatroları' : (company && !/biletinial/i.test(company) ? company : null),
+        performers: performersOf(first, html),
         source: 'biletinial',
         image: first.image || null,
         desc: stripHtml(first.description).slice(0, 600),
         url,
         priceFrom: null,
         sessions: [],
+      }
+      // Stand-up'larda sanatçı genelde başlıkta: "Gökhan Çınar - Katarsis", "Seda Yüz Stand Up"
+      if (!ev.performers.length && ev.category === 'standup') {
+        const n = clean(ev.title.split(' - ')[0].replace(/\s*stand[\s-]?up.*$/i, ''))
+        if (n && n !== ev.title && n.split(' ').length <= 3) ev.performers = [n]
       }
       const addVenue = (vname, street) => {
         const id = venueId(vname)
@@ -246,6 +266,7 @@ async function photon(fetchImpl, q) {
   const f = (await r.json()).features?.[0]
   if (!f) return null
   const p = f.properties || {}
+  if (['place', 'boundary'].includes(p.osm_key) || ['city', 'district', 'county', 'state', 'locality'].includes(p.type)) return null // mekan değil, bölge
   return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], admin: [p.name, p.district, p.locality, p.city, p.county, p.state].join(' ') }
 }
 
@@ -254,8 +275,12 @@ async function nominatim(fetchImpl, q) {
   const r = await fetchImpl(url, { headers: { 'User-Agent': 'IzmirKulturHaritasi/0.2 (hobby project)' } })
   if (!r.ok) return null
   const j = await r.json()
-  return j[0] ? { lat: +j[0].lat, lng: +j[0].lon, admin: j[0].display_name } : null
+  if (!j[0] || ['place', 'boundary'].includes(j[0].class)) return null // mekan değil, bölge
+  return { lat: +j[0].lat, lng: +j[0].lon, admin: j[0].display_name }
 }
+
+// İlçe merkezine ~300 m'den yakın "kesin" konum aslında ilçenin kendisidir (eski geocoder hatası)
+const nearDistrictCenter = (lat, lng) => Object.values(DISTRICTS).some(([a, b]) => Math.hypot((lat - a) * 111, (lng - b) * 87) < 0.3)
 
 async function fillCoords(fetchImpl, venues, cache, log) {
   for (const v of Object.values(venues)) {
@@ -264,7 +289,8 @@ async function fillCoords(fetchImpl, venues, cache, log) {
     if (known) { Object.assign(v, { lat: known.lat, lng: known.lng, approx: !!known.approx }); continue }
     if (v.lat != null) continue
     const c = cache[v.id]
-    if (c && (!c.approx || Date.now() - (c.t || 0) < 7 * 864e5)) { Object.assign(v, { lat: c.lat, lng: c.lng, approx: !!c.approx }); continue }
+    if (c && !c.approx && nearDistrictCenter(c.lat, c.lng)) delete cache[v.id]
+    else if (c && (!c.approx || Date.now() - (c.t || 0) < 7 * 864e5)) { Object.assign(v, { lat: c.lat, lng: c.lng, approx: !!c.approx }); continue }
     let hit = null
     const dname = v.district ? DISTRICT_NAMES[v.district] : ''
     const tries = []
@@ -274,7 +300,7 @@ async function fillCoords(fetchImpl, venues, cache, log) {
       try { hit = await fn(fetchImpl, q) } catch { hit = null }
       await sleep(1100) // servislerin kullanım kuralı: saniyede ~1 istek
       // Sonuç gerçekten mekanın ilçesinde mi? (geocoder'lar benzer isimli başka yerleri döndürebiliyor)
-      const ok = hit && inIzmir(hit.lat, hit.lng) &&
+      const ok = hit && inIzmir(hit.lat, hit.lng) && !nearDistrictCenter(hit.lat, hit.lng) &&
         (v.district ? norm(hit.admin).includes(v.district) : /izmir/.test(norm(hit.admin)))
       if (ok) break
       hit = null

@@ -4,6 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './style.css'
 import { PLACES, placeById } from './data/places.js'
 import * as R from './reminders.js'
+import * as T from './takip.js'
+import * as Push from './push.js'
 import * as Defter from './defter/defter.js'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -24,6 +26,10 @@ const ICONS = {
   bell: P('M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 20.5a2 2 0 004 0'),
   pin: P('M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z') + '<circle cx="12" cy="10" r="2.3"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15" rx="2"/>' + P('M3.5 10h17M8 3v4M16 3v4'),
+  star: P('M12 3.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4l-5.1 2.8L8 13.5l-4.3-4 5.8-.7z'),
+  kisi: '<circle cx="12" cy="8" r="3.6"/>' + P('M4.5 20.5a7.5 7.5 0 0115 0'),
+  topluluk: '<circle cx="9" cy="8.5" r="3"/><circle cx="16.5" cy="9.5" r="2.4"/>' + P('M3 19.5a6 6 0 0112 0M14.5 15a5 5 0 016.5 4.5'),
+  mekan: P('M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z') + '<circle cx="12" cy="10" r="2.3"/>',
 }
 const icon = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24">${ICONS[k] || ICONS.yildiz}</svg>`
 
@@ -107,6 +113,12 @@ async function buildStyle() {
 
 // ─────────────────────────── veri
 const state = { tab: 'kesfet', cat: 'all', date: 'all', q: '', sel: null }
+// ek filtreler (cihazda saklanır): fiyat üst sınırı ₺, uzaklık km, yalnız takip edilenler, tükenenleri gizle
+const F_KEY = 'ikh.filtre.v1'
+const F0 = { fiyat: 0, yakin: 0, takip: false, tukenmeyen: false }
+const F = { ...F0, ...(() => { try { return JSON.parse(localStorage.getItem(F_KEY)) || {} } catch { return {} } })() }
+let HERE = null // kullanıcının konumu (uzaklık filtresi açıkken)
+const fActive = () => [F.fiyat, F.yakin, F.takip, F.tukenmeyen].filter(Boolean).length
 let DATA = { events: [], venues: {}, generatedAt: null }
 let EV = {}          // id → event
 let LOCS = []        // pin konumları (mekan kümeleri + müze/ören yerleri)
@@ -160,24 +172,35 @@ function dateRange(key) {
 const sEnd = s => new Date(s.end || s.start).getTime()
 const inRange = (s, [a, b]) => new Date(s.start).getTime() < b && sEnd(s) > a
 
+const kmTo = p => (HERE && p?.lat != null && !p.approx ? distM(HERE, p) / 1000 : null)
 function matchingSessions(e) {
   const r = dateRange(state.date)
-  return e.sessions.filter(s => inRange(s, r))
+  return e.sessions.filter(s => inRange(s, r) &&
+    !(F.tukenmeyen && s.soldOut) &&
+    !(F.yakin && HERE && !(kmTo(s.v) <= F.yakin)))
 }
 function eventVisible(e) {
   if (state.cat === 'muze' || state.cat === 'oren') return false
   if (state.cat !== 'all' && e.group !== state.cat) return false
   if (state.q && !e.hay.includes(normTr(state.q))) return false
+  if (F.fiyat && e.priceFrom != null && e.priceFrom > F.fiyat) return false // fiyatı bilinmeyen kalır
+  if (F.takip && !T.matches(e)) return false
   return matchingSessions(e).length > 0
 }
 function placeVisible(p) {
   if (!['all', p.type].includes(state.cat)) return false
   if (state.cat === 'all' && state.date !== 'all') return false
+  if (F.takip) return false
+  if (F.yakin && HERE && !(kmTo(p) <= F.yakin)) return false
   return !state.q || normTr(`${p.name} ${p.district} ${TYPE_LABEL[p.type]}`).includes(normTr(state.q))
 }
-const visibleEvents = () => DATA.events.filter(eventVisible)
-  .map(e => ({ e, s: matchingSessions(e) }))
-  .sort((a, b) => a.s[0].start.localeCompare(b.s[0].start))
+const nearest = x => Math.min(...x.s.map(s => kmTo(s.v) ?? 999))
+const visibleEvents = () => {
+  const out = DATA.events.filter(eventVisible).map(e => ({ e, s: matchingSessions(e) }))
+  return F.yakin && HERE
+    ? out.sort((a, b) => nearest(a) - nearest(b) || a.s[0].start.localeCompare(b.s[0].start))
+    : out.sort((a, b) => a.s[0].start.localeCompare(b.s[0].start))
+}
 
 // ─────────────────────────── pinler
 const markers = new Map()
@@ -262,14 +285,22 @@ $('tabs').addEventListener('click', ev => {
 
 function refresh() {
   document.body.dataset.tab = state.tab
-  if (state.tab === 'takvim') renderTakvim(); else renderList()
+  if (state.tab === 'takvim') renderTakvim()
+  else if (state.tab === 'takip') renderTakip()
+  else renderList()
   syncMarkers()
   updateTabBadge()
+  const n = fActive()
+  $('fcount').textContent = n; $('fcount').hidden = !n
+  $('fbtn').classList.toggle('is-on', !!n)
 }
 function updateTabBadge() {
   const n = R.countUpcoming()
   $('takvimCount').textContent = n || ''
   $('takvimCount').hidden = !n
+  const y = state.tab === 'takip' ? 0 : DATA.events.filter(T.isNew).length
+  $('takipCount').textContent = y || ''
+  $('takipCount').hidden = !y
 }
 
 // ─────────────────────────── liste
@@ -279,17 +310,25 @@ function dateTile(s) {
   return `<span class="row__date"><small>${fWd.format(st)}</small><b>${fDay.format(st)}</b><small>${fMon.format(st)}</small></span>`
 }
 
-function eventRow(e, sessions) {
+const fKm = km => (km < 1 ? `${Math.round(km * 1000 / 50) * 50} m` : `${km.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km`)
+function eventRow(e, sessions, opts = {}) {
   const s = sessions[0]
   const saved = sessions.some(x => R.has(R.keyOf(e.id, x.start)))
   const more = sessions.length > 1 ? ` · +${sessions.length - 1} seans` : ''
   const time = new Date(s.start) > new Date() ? fTime.format(new Date(s.start)) + ' · ' : ''
+  const km = F.yakin ? kmTo(s.v) : null
+  const why = T.reasons(e)
+  const isNew = opts.yeni ? opts.yeni.has(e.id) : T.isNew(e)
+  const sold = sessions.every(x => x.soldOut)
   return `<li><button class="row" data-ev="${e.id}">
     ${dateTile(s)}
-    <span class="row__txt"><strong>${esc(e.title)}</strong>
-      <em>${time}${esc(s.v?.name || 'Mekan belirsiz')}${more}</em>
-      <span class="row__tags"><span class="ctag ctag--${e.group}">${icon(e.category)}${CAT[e.category]}</span>${e.organizer && e.organizer !== 'İzmir Büyükşehir' ? `<span class="otag">${esc(e.organizer)}</span>` : ''}</span>
+    <span class="row__txt"><strong>${isNew ? '<i class="ntag">Yeni</i>' : ''}${esc(e.title)}</strong>
+      <em>${time}${esc(s.v?.name || 'Mekan belirsiz')}${km != null ? ` · ${fKm(km)}` : ''}${more}</em>
+      <span class="row__tags">${opts.why && why.length
+        ? `<span class="wtag">${icon('star')}${esc(why.map(f => f.ad).join(', '))}</span>`
+        : `<span class="ctag ctag--${e.group}">${icon(e.category)}${CAT[e.category]}</span>`}${sold ? '<span class="otag otag--sold">Tükendi</span>' : ''}${e.priceFrom ? `<span class="otag">${e.priceFrom} ₺+</span>` : ''}${!opts.why && e.organizer && e.organizer !== 'İzmir Büyükşehir' ? `<span class="otag">${esc(e.organizer)}</span>` : ''}</span>
     </span>
+    ${why.length && !opts.why ? `<span class="row__star" title="Takip ettiğin">${icon('star')}</span>` : ''}
     ${saved ? `<span class="row__bell" title="Hatırlatma kurulu">${icon('bell')}</span>` : ''}
   </button></li>`
 }
@@ -344,9 +383,9 @@ function renderTakvim() {
   countEl.innerHTML = up.length
     ? `${up.length} yaklaşan · <button class="linkbtn" id="icsAll">Hepsini takvime ekle</button>`
     : ''
-  listEl.innerHTML = up.length
+  listEl.innerHTML = pushBanner('Hatırlatmaların telefonuna bildirim olarak gelsin — site kapalıyken de.') + (up.length
     ? up.map(savedRow).join('') + (past.length ? `<li class="sep">Geçmiş</li>${past.map(savedRow).join('')}` : '')
-    : `<li class="empty">${icon('bell', 'empty__ico')}<b>Henüz hatırlatma yok</b><br>Bir etkinliğin seansındaki zil simgesine dokun; geri sayım burada görünür.</li>`
+    : `<li class="empty">${icon('bell', 'empty__ico')}<b>Henüz hatırlatma yok</b><br>Bir etkinliğin seansındaki zil simgesine dokun; geri sayım burada görünür.</li>`)
   $('icsAll')?.addEventListener('click', () => R.downloadIcs(up, 'izmir-takvimim'))
   tickCountdowns()
 }
@@ -363,6 +402,114 @@ function openSaved(key) {
   if (EV[it.eventId]) openEvent(it.eventId)
   else openReminder(it.eventId, it.start, it)
 }
+
+// ─────────────────────────── Takip
+function pushBanner(text) {
+  if (!Push.supported() && !Push.isIOS) return ''
+  if (Push.enabled()) {
+    return `<li class="banner banner--on">${icon('bell')}<span>Telefon bildirimleri açık</span>
+      <button class="linkbtn" data-push="test">Dene</button><button class="linkbtn muted-link" data-push="off">Kapat</button></li>`
+  }
+  if (Push.needsInstall()) {
+    return `<li class="banner">${icon('bell')}<span>${text}<small>iPhone’da önce <b>Paylaş → Ana Ekrana Ekle</b>, sonra uygulamayı ana ekrandan açıp buradan bildirimleri aç.</small></span></li>`
+  }
+  return `<li class="banner">${icon('bell')}<span>${text}</span><button class="btn btn--main btn--sm" data-push="on">Bildirimleri aç</button></li>`
+}
+
+function renderTakip() {
+  const follows = T.all()
+  const yeni = new Set(DATA.events.filter(T.isNew).map(e => e.id))
+  const now = Date.now()
+  const evs = DATA.events.filter(T.matches)
+    .map(e => ({ e, s: e.sessions.filter(s => sEnd(s) > now) })).filter(x => x.s.length)
+    .sort((a, b) => (yeni.has(b.e.id) - yeni.has(a.e.id)) || a.s[0].start.localeCompare(b.s[0].start))
+  countEl.textContent = follows.length ? `${follows.length} takip · ${evs.length} etkinlik${yeni.size ? ` · ${yeni.size} yeni` : ''}` : ''
+  const chips = follows.length ? `<li class="fchips fchips--list">${follows.map(f =>
+    `<span class="fchip is-on">${icon(f.tur)}${esc(f.ad)}<small>${T.TUR[f.tur]}</small><button data-unfollow="${esc(f.id)}" aria-label="Takibi bırak">×</button></span>`).join('')}</li>` : ''
+  listEl.innerHTML = pushBanner('Takip ettiklerinin yeni etkinliği gelince telefonuna bildirim gelsin.') + chips + (evs.length
+    ? evs.map(x => eventRow(x.e, x.s, { why: true, yeni })).join('')
+    : follows.length
+      ? '<li class="empty">Takip ettiklerinin şu an yaklaşan etkinliği yok.<br>Yeni bir şey eklenince burada ve bildirimde görünecek.</li>'
+      : `<li class="empty">${icon('star', 'empty__ico')}<b>Henüz kimseyi takip etmiyorsun</b><br>Bir etkinliğe dokun; kartta oyuncuların, topluluğun ve sahnenin yanındaki <b>☆</b> ile takip et. Yeni oyunları burada ve bildirimle görürsün.</li>`)
+  listEl.scrollTop = 0
+  T.markSeen(DATA.events)
+}
+
+listEl.addEventListener('click', ev => {
+  const u = ev.target.closest('[data-unfollow]')
+  if (u) { ev.stopPropagation(); T.remove(u.dataset.unfollow); toast('Takip bırakıldı'); refresh(); return }
+  const p = ev.target.closest('[data-push]')
+  if (p) { ev.stopPropagation(); pushAction(p.dataset.push) }
+}, true)
+
+async function pushAction(act) {
+  try {
+    if (act === 'on') { toast('Bildirim izni isteniyor…'); await Push.enable(); toast('Bildirimler açıldı ✓ Deneme bildirimi gönderiliyor'); await Push.test() }
+    if (act === 'off') { await Push.disable(); toast('Bildirimler kapatıldı') }
+    if (act === 'test') { await Push.test(); toast('Deneme bildirimi gönderildi') }
+  } catch (err) { toast(err.message || 'Bildirim açılamadı') }
+  refresh()
+}
+
+// ─────────────────────────── filtre penceresi
+const FIYAT = [[0, 'Hepsi'], [250, '250 ₺’ye kadar'], [500, '500 ₺’ye kadar'], [1000, '1000 ₺’ye kadar']]
+const YAKIN = [[0, 'Hepsi'], [2, '2 km'], [5, '5 km'], [10, '10 km']]
+function saveF() { localStorage.setItem(F_KEY, JSON.stringify(F)) }
+
+function locate() {
+  return new Promise((ok, no) => {
+    if (!navigator.geolocation) return no(new Error('Konum desteklenmiyor'))
+    navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => no(new Error('Konum alınamadı — izin verilmedi')), { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 6e4 })
+  })
+}
+
+function openFilters() {
+  const draw = () => {
+    sheet.innerHTML = `
+      <div class="sheet__box" role="dialog" aria-label="Filtreler">
+        <p class="eyebrow">Filtreler</p>
+        <p class="label">Fiyat (en fazla)</p>
+        <div class="opts">${FIYAT.map(([v, l]) => `<button class="opt${F.fiyat === v ? ' is-on' : ''}" data-f="fiyat" data-v="${v}">${l}</button>`).join('')}</div>
+        <p class="label">Bana yakın</p>
+        <div class="opts opts--4">${YAKIN.map(([v, l]) => `<button class="opt${F.yakin === v ? ' is-on' : ''}" data-f="yakin" data-v="${v}">${l}</button>`).join('')}</div>
+        <p class="label">Diğer</p>
+        <div class="opts">
+          <button class="opt${F.takip ? ' is-on' : ''}" data-f="takip">${icon('star')} Takip ettiklerim</button>
+          <button class="opt${F.tukenmeyen ? ' is-on' : ''}" data-f="tukenmeyen">Tükenenleri gizle</button>
+        </div>
+        <p class="hint">Fiyatı bilinmeyen etkinlikler (çoğu İzBB etkinliği) fiyat filtresinde listede kalır. Uzaklık kuş uçuşu; konumu belirsiz mekanlar uzaklık filtresinde gizlenir.</p>
+        <div class="sheet__row">
+          <button class="btn" data-act="reset">Temizle</button>
+          <button class="btn btn--main" data-act="close">${visibleEvents().length} sonucu göster</button>
+        </div>
+        <button class="sheet__x" data-act="close" aria-label="Kapat">×</button>
+      </div>`
+  }
+  draw()
+  sheet.hidden = false
+  requestAnimationFrame(() => sheet.classList.add('is-open'))
+  sheet.onclick = async ev => {
+    if (ev.target === sheet) return closeSheet()
+    const act = ev.target.closest('[data-act]')?.dataset.act
+    if (act === 'close') return closeSheet()
+    if (act === 'reset') { Object.assign(F, F0); saveF(); refresh(); return draw() }
+    const o = ev.target.closest('[data-f]'); if (!o) return
+    const k = o.dataset.f
+    if (k === 'fiyat') F.fiyat = +o.dataset.v
+    if (k === 'takip' || k === 'tukenmeyen') F[k] = !F[k]
+    if (k === 'yakin') {
+      const v = +o.dataset.v
+      if (v && !HERE) {
+        o.textContent = 'Konum…'
+        try { HERE = await locate() } catch (err) { toast(err.message); return draw() }
+      }
+      F.yakin = v
+    }
+    saveF(); refresh(); draw()
+  }
+}
+$('fbtn').addEventListener('click', openFilters)
 
 // ─────────────────────────── kartlar
 const dirUrl = (lat, lng, q) => lat != null
@@ -405,6 +552,7 @@ function openEvent(id) {
         ? `<div class="cd cd--live"><i class="live"></i> Şu an açık · ${esc(fDate.format(new Date(next.end || next.start)))} tarihine kadar</div>`
         : `<div class="cd" data-cd-big="${next.start}"></div>`) : ''}
       ${!multiVenue && next?.v ? venueBlock(next.v) : ''}
+      ${followBlock(e, next)}
       <h3>${upcoming.length > 1 ? `Seanslar (${upcoming.length})` : 'Seans'}</h3>
       <ul class="sessions">${upcoming.slice(0, 12).map(s => sessionRow(e, s, multiVenue)).join('')}</ul>
       ${upcoming.length > 12 ? `<p class="muted">+${upcoming.length - 12} seans daha — tümü bilet sayfasında.</p>` : ''}
@@ -419,6 +567,21 @@ function openEvent(id) {
   syncMarkers()
   const loc = LOCS.find(l => l.id === locId)
   if (loc) fly(loc)
+}
+
+function followChip(tur, val, ad, extra) {
+  const on = T.has(T.idOf(tur, val))
+  return `<button class="fchip${on ? ' is-on' : ''}" data-follow="${tur}" data-val="${esc(val)}" data-ad="${esc(ad)}"${extra ? ` data-venues="${esc(extra.join(','))}"` : ''}>
+    ${icon(on ? 'star' : tur)}${esc(ad)}<small>${on ? 'takipte' : T.TUR[tur]}</small></button>`
+}
+function followBlock(e, s) {
+  const chips = []
+  for (const p of e.performers || []) chips.push(followChip('kisi', p, p))
+  if (e.organizer && e.organizer !== 'İzmir Büyükşehir') chips.push(followChip('topluluk', e.organizer, e.organizer))
+  const loc = LOCS.find(l => l.id === s?.loc)
+  if (loc) chips.push(followChip('mekan', loc.id, loc.name, loc.venues))
+  if (!chips.length) return ''
+  return `<h3>Takip et</h3><div class="fchips">${chips.join('')}</div>`
 }
 
 function venueBlock(v) {
@@ -455,6 +618,7 @@ function openLoc(locId) {
       ${p?.desc ? `<p class="desc">${esc(p.desc)}</p>` : ''}
       ${!p && v?.address ? `<p class="muted">${esc(v.address)}</p>` : ''}
       ${evs.length ? `<h3>Burada yakında (${evs.length})</h3><ul class="list list--inner">${evs.map(x => eventRow(x.e, x.s)).join('')}</ul>` : (p ? '' : '<p class="muted">Yaklaşan etkinlik yok.</p>')}
+      <div class="fchips fchips--card">${followChip('mekan', loc.id, p ? (p.short || p.name) : loc.name, loc.venues)}</div>
       <div class="actions"><a class="btn btn--main" href="${dirUrl(loc.lat, loc.lng)}" target="_blank" rel="noopener">Yol tarifi</a>
         <button class="btn" data-deftere="loc">Deftere ekle</button>${p ? `<button class="btn" data-damga="${p.id}">Damga bas</button>` : ''}</div>
     </div>`)
@@ -464,6 +628,15 @@ function openLoc(locId) {
 
 cardEl.addEventListener('click', ev => {
   if (ev.target.closest('[data-back]')) return closeCard()
+  const fo = ev.target.closest('[data-follow]')
+  if (fo) {
+    const { follow: tur, val, ad, venues } = fo.dataset
+    const on = T.toggle(tur, val, ad, venues ? { venues: venues.split(',') } : {})
+    if (on) T.absorb(DATA.events)
+    fo.outerHTML = followChip(tur, val, ad, venues ? venues.split(',') : null)
+    toast(on ? `★ ${ad} takipte — yeni etkinliği gelince ${Push.enabled() ? 'bildirim gelir' : 'Takip sekmesinde görünür'}` : `${ad} takibi bırakıldı`)
+    return
+  }
   const dm = ev.target.closest('[data-damga]'); if (dm) return Defter.karttanDamga(dm.dataset.damga)
   const df = ev.target.closest('[data-deftere]'); if (df) return deftereEkle(df.dataset.deftere)
   const bell = ev.target.closest('[data-remind]')
@@ -511,7 +684,9 @@ function openReminder(eventId, start, snapshot) {
         <button class="btn" data-act="ics">${icon('cal')} Takvime ekle</button>
         <a class="btn" data-act="gcal" target="_blank" rel="noopener">Google Takvim</a>
       </div>
-      <p class="hint">Bildirimler bu site açıkken gelir. Telefonda kesin hatırlatma için <b>Takvime ekle</b>: seçtiğin uyarılar takviminde kurulur.</p>
+      <p class="hint">${Push.enabled()
+        ? 'Telefon bildirimleri açık: hatırlatma, site kapalıyken de telefonuna gelir.'
+        : 'Bildirimler şu an yalnızca site açıkken gelir. Kesin hatırlatma için <b>Takvimim</b> sekmesinden telefon bildirimlerini aç ya da <b>Takvime ekle</b>.'}</p>
       ${existing ? '<button class="linkbtn danger" data-act="del">Hatırlatmayı kaldır</button>' : ''}
       <button class="sheet__x" data-act="close" aria-label="Kapat">×</button>
     </div>`
@@ -632,15 +807,34 @@ document.addEventListener('visibilitychange', surumBak)
 setInterval(surumBak, 30 * 6e4)
 
 // ─────────────────────────── başlat
-R.onChange(updateTabBadge)
+const pushState = () => ({
+  reminders: R.all().filter(i => new Date(i.start) > new Date())
+    .map(({ key, eventId, title, start, venue, alerts }) => ({ key, eventId, title, start, venue, alerts })),
+  follows: T.all().map(({ id, tur, ad, venues }) => ({ id, tur, ad, venues })),
+})
+Push.setup(pushState)
+R.setPushOn(Push.enabled)
+R.onChange(() => { updateTabBadge(); Push.scheduleSync() })
+T.onChange(() => { updateTabBadge(); Push.scheduleSync() })
+
+// bildirime dokununca: #e=<id> etkinliği, #takip takip sekmesini aç
+function openFromHash(h) {
+  const m = h.match(/#e=(.+)$/)
+  if (m && EV[decodeURIComponent(m[1])]) { openEvent(decodeURIComponent(m[1])); return true }
+  if (/#takip$/.test(h)) { closeCard(); $('tabs').querySelector('[data-tab="takip"]').click(); return true }
+}
+navigator.serviceWorker?.addEventListener('message', ev => { if (ev.data?.ac) openFromHash(ev.data.ac) })
+addEventListener('hashchange', () => openFromHash(location.hash))
 ;(async () => {
   try { await loadData() } catch (err) { console.error(err); toast('Etkinlik verisi yüklenemedi') }
   buildLocations()
   for (const e of DATA.events) e.sessions.forEach(s => { s.loc = LOC_OF_VENUE[s.venue] || null })
   buildMarkers(); refresh()
   if (DATA.generatedAt) $('updated').textContent = `Güncellendi: ${tf({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(DATA.generatedAt))}`
+  T.prune(DATA.events)
+  T.markSeen([]) // ilk açılışta takip listesi boşsa "görülen" listesini başlat
+  updateTabBadge()
   R.startTicker()
-  const m = location.hash.match(/^#e=(.+)$/)
-  if (m && EV[decodeURIComponent(m[1])]) openEvent(decodeURIComponent(m[1]))
-  else map.flyTo({ ...HOME, offset: isMobile() ? [0, -80] : [190, 0], duration: 3600, curve: 1.2, essential: true })
+  if (F.yakin) locate().then(p => { HERE = p; refresh() }).catch(() => { F.yakin = 0; saveF(); refresh() })
+  if (!openFromHash(location.hash)) map.flyTo({ ...HOME, offset: isMobile() ? [0, -80] : [190, 0], duration: 3600, curve: 1.2, essential: true })
 })()

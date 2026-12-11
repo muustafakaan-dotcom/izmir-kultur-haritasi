@@ -216,3 +216,41 @@ body[data-tab="takvim"] .updated { display: none; }
 /* ── yeni sürüm uyarısı ── */
 .surum { position: fixed; z-index: 14; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; }
 .surum button { height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font-weight: 600; background: rgba(255, 255, 255, 0.16); }
+
+/* ── filtre düğmesi ── */
+.searchrow { display: flex; gap: 6px; }
+.searchrow .search { flex: 1; min-width: 0; }
+.fbtn { flex: none; position: relative; height: 40px; padding: 0 12px; border-radius: 12px; background: #fff; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; color: var(--ink); }
+.fbtn svg { width: 17px; height: 17px; }
+.fbtn.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.fbtn b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--etkinlik); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+body[data-tab="takip"] .filters { display: none; }
+.opts--4 { grid-template-columns: repeat(4, 1fr); }
+.opt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.opt svg { width: 15px; height: 15px; }
+.sheet__box .label { margin-top: 16px; }
+
+/* ── takip ── */
+.ntag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--etkinlik); color: #fff; font: 600 10.5px/17px var(--sans); font-style: normal; vertical-align: 1px; letter-spacing: 0.02em; }
+.wtag { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; color: #7a5a00; background: #fbf0cf; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.wtag svg { width: 11px; height: 11px; flex: none; fill: currentColor; }
+.otag--sold { color: #a33; border-color: rgba(170, 50, 50, 0.25); }
+.row__star { flex: none; color: #c99a1c; }
+.row__star svg { width: 17px; height: 17px; fill: currentColor; }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchips--card { margin-top: 14px; }
+.fchips--list { padding: 8px 10px 4px; }
+.fchip { height: 32px; padding: 0 11px; border-radius: 99px; background: #fff; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink); max-width: 100%; }
+.fchip svg { width: 14px; height: 14px; flex: none; color: var(--ink-2); }
+.fchip small { font-size: 11px; font-weight: 400; color: var(--ink-2); }
+.fchip.is-on { background: #fbf0cf; border-color: #e8cf7d; color: #5f4600; }
+.fchip.is-on svg { color: #c99a1c; fill: #c99a1c; }
+.fchip button { margin: 0 -4px 0 2px; width: 22px; height: 22px; border-radius: 50%; font-size: 16px; line-height: 1; color: #5f4600; }
+.banner { list-style: none; margin: 8px 4px 6px; padding: 12px 12px 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); display: flex; gap: 10px; align-items: center; font-size: 13px; line-height: 1.4; }
+.banner > svg { width: 20px; height: 20px; flex: none; color: var(--etkinlik); }
+.banner > span { flex: 1; min-width: 0; }
+.banner small { display: block; margin-top: 4px; color: var(--ink-2); font-size: 12px; }
+.banner--on { background: color-mix(in srgb, var(--c-sergi) 8%, #fff); }
+.banner--on > svg { color: var(--c-sergi); }
+.btn--sm { height: 34px; padding: 0 12px; font-size: 12.5px; flex: none; }
+.muted-link { color: var(--ink-2); }

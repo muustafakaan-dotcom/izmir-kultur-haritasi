@@ -63,6 +63,9 @@ export async function askPermission() {
 
 let toastFn = () => {}
 export const setToast = fn => { toastFn = fn }
+// telefon bildirimi (push) açıksa tarayıcı bildirimi çıkarma: aynı uyarı iki kez gelmesin
+let pushOn = () => false
+export const setPushOn = fn => { pushOn = fn }
 
 function tick() {
   const now = Date.now()
@@ -76,7 +79,7 @@ function tick() {
       if (now - at > 6 * 36e5) continue // çok eskiyse sessizce geç
       const body = `${countdownText(it.start)} · ${it.venue || ''}`
       toastFn(`⏰ ${it.title} — ${body}`)
-      if ('Notification' in window && Notification.permission === 'granted') {
+      if ('Notification' in window && Notification.permission === 'granted' && !pushOn()) {
         try { new Notification(it.title, { body, icon: it.image || undefined, tag: it.key }) } catch { /* mobil Safari vb. */ }
       }
     }

@@ -27,16 +27,22 @@
 
       <nav class="tabs" id="tabs">
         <button class="tab is-on" data-tab="kesfet">Keşfet</button>
+        <button class="tab" data-tab="takip">Takip <b class="tab__n" id="takipCount" hidden></b></button>
         <button class="tab" data-tab="takvim">Takvimim <b class="tab__n" id="takvimCount" hidden></b></button>
-        <button class="tab" data-defter>Anı Defteri</button>
+        <button class="tab" data-defter>Defter</button>
       </nav>
 
       <section class="view" id="listView">
         <div class="filters">
-          <label class="search">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
-            <input id="q" type="search" placeholder="Oyun, sanatçı, mekan ara…" autocomplete="off" />
-          </label>
+          <div class="searchrow">
+            <label class="search">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+              <input id="q" type="search" placeholder="Oyun, sanatçı, mekan ara…" autocomplete="off" />
+            </label>
+            <button class="fbtn" id="fbtn" aria-label="Filtreler">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filtre</span><b id="fcount" hidden></b>
+            </button>
+          </div>
           <div class="segs" id="dates"></div>
           <nav class="chips" id="cats" aria-label="Kategori"></nav>
         </div>

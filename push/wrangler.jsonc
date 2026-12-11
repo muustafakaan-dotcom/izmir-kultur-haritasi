@@ -1,0 +1,9 @@
+{
+  // İzmir Kültür Haritası bildirim sunucusu. Yayınlamak için: cd push && npx wrangler deploy
+  "name": "izmir-kultur-bildirim",
+  "main": "worker.js",
+  "compatibility_date": "2025-10-01",
+  "kv_namespaces": [{ "binding": "KV", "id": "41b645fb987d4105a81a47bd339bfa7e" }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true }
+}

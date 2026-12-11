@@ -24,7 +24,7 @@ Geri sayım ve hatırlatma (Takvimim).
 ## Hatırlatma (src/reminders.js)
 - Takvimim localStorage'da. Tarayıcı bildirimi yalnızca site açıkken çalışır.
 - Kesin hatırlatma: "Takvime ekle" → .ics (VALARM'lı) ya da Google Takvim linki.
-- Sonraki adım: Web Push (PWA + Worker cron) — iPhone'da ana ekrana eklenmiş PWA gerekir.
+- Telefon bildirimi (Web Push) var — aşağıda "Bildirim sunucusu".
 
 ## Teknik notlar
 - MapLibre 6 + Vite: worker `?url` ile import edilip `setWorkerUrl` ile veriliyor.
@@ -46,3 +46,18 @@ Geri sayım ve hatırlatma (Takvimim).
 - Damga alanı: müze 400 m, ören yeri 800 m, Efes 1500 m (koordinatlar yaklaşık olduğu için geniş).
 - Rota uzunluğu kuş uçuşu. Mikrofon ve konum yalnızca https ya da localhost'ta çalışır.
 - Yeni sürüm uyarısı: `surum.json` = commit kimliği; 4 saatlik veri yayınları uyarı çıkarmaz.
+
+## Takip, filtreler, bildirim (11.12.2026)
+- **Takip** (`src/takip.js`): sanatçı (`kisi:<norm ad>`), topluluk/yapım (`topluluk:<norm ad>`), sahne (`mekan:<harita konum id>` + `venues` listesi). localStorage `ikh.takip.v1`.
+  "Yeni" = takiple eşleşen ve daha önce görülmemiş etkinlik (`ikh.takip.gorulen.v1`); Takip sekmesi açılınca görülmüş sayılır. Yeni takip eklenince o anki eşleşmeler yeni sayılmaz.
+- Sanatçılar toplayıcıda: Biletinial JSON-LD `performer` + sayfadaki Kadro > Oyuncular + açıklamadaki "Oynayanlar:" satırı; stand-up'ta başlıktan. Topluluk = JSON-LD `organizer` (biletinial hariç). İzBB'de sanatçı yok.
+- **Filtreler** (Filtre düğmesi, `ikh.filtre.v1`): fiyat üst sınırı (fiyatı bilinmeyen kalır), bana yakın 2/5/10 km (konumu yaklaşık mekanlar elenir, uzaklığa göre sıralanır), takip ettiklerim, tükenenleri gizle.
+- Geocoder ilçenin kendisini döndürünce (ilçe merkezine <300 m) kabul edilmiyor; eski önbellekteki bu tür kayıtlar da atılıyor.
+
+## Bildirim sunucusu (push/)
+- Cloudflare Worker `izmir-kultur-bildirim` → https://izmir-kultur-bildirim.kayip-kita-app.workers.dev , KV `izmir-kultur-bildirim`. Yayın: `cd push && npx wrangler deploy` (bu PC'de wrangler girişi var).
+- VAPID anahtarı ilk `/anahtar` çağrısında üretilip KV'de (`meta:vapid`) saklanıyor — silinirse bütün abonelikler geçersiz olur.
+- Cron 5 dk: hatırlatma uyarıları (pencere: son 5 dk). 30 dakikada bir `events.json` okunur, `generatedAt` değiştiyse takip edilenlerin yeni etkinlikleri bildirilir (abone başına `seen` listesi).
+- Site: `public/sw.js` (yalnız push, önbellek yok), `src/push.js`. Push açıkken tarayıcının kendi bildirimi kapanır (çift gelmesin).
+- iPhone: yalnızca ana ekrana eklenmiş uygulamada (iOS 16.4+). Bildirime dokununca `#e=<id>` ya da `#takip` açılır.
+- Ücretsiz plan sınırları: KV list 1000/gün (cron 288/gün kullanır), yazma 1000/gün.
